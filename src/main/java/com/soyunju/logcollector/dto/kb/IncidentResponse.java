@@ -21,6 +21,7 @@ public class IncidentResponse {
     private ErrorLevel errorLevel;
 
     private Integer repeatCount;
+    private Long hostCount;
     private LocalDateTime firstOccurredAt;
     private LocalDateTime lastOccurredAt;
     private LocalDateTime resolvedAt;
@@ -36,6 +37,24 @@ public class IncidentResponse {
                 .status(incident.getStatus())
                 .errorLevel(incident.getErrorLevel())
                 .repeatCount(incident.getRepeatCount())
+                .hostCount(null)
+                .firstOccurredAt(incident.getFirstOccurredAt())
+                .lastOccurredAt(incident.getLastOccurredAt())
+                .resolvedAt(incident.getResolvedAt())
+                .summary(incident.getSummary())
+                .errorCode(incident.getErrorCode())
+                .build();
+    }
+
+    public static IncidentResponse from(Incident incident, Long hostCount) {
+        return IncidentResponse.builder()
+                .id(incident.getId())
+                .logHash(incident.getLogHash())
+                .serviceName(incident.getServiceName())
+                .status(incident.getStatus())
+                .errorLevel(incident.getErrorLevel())
+                .repeatCount(incident.getRepeatCount())
+                .hostCount(hostCount)
                 .firstOccurredAt(incident.getFirstOccurredAt())
                 .lastOccurredAt(incident.getLastOccurredAt())
                 .resolvedAt(incident.getResolvedAt())
