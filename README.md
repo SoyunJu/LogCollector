@@ -5,7 +5,29 @@
 
 반복 에러를 하나의 Incident로 묶고, 해결 이력을 KB Article로 누적해  
 재발 시 대응 비용을 낮추는 **에러 로그 → 지식 자산화** 파이프라인을 구현했습니다.  
-[LogFixer](../LogFixer)와 연동하여 AI Agent 기반 자동 해결까지 이어지는 전체 흐름의 데이터 원천(Source of Truth)을 담당합니다.
+[LogFixer](https://github.com/SoyunJu/LogFixer)와 연동하여 AI Agent 기반 자동 해결까지 이어지는 전체 흐름의 데이터 원천(Source of Truth)을 담당합니다.
+
+---
+
+## 실행 화면
+
+| 서비스별 에러 순위 | Incident 상세와 AI 분석 |
+|:---:|:---:|
+| ![대시보드](docs/images/evidence/01-dashboard-overview.png) | ![Incident 상세](docs/images/evidence/02-incident-detail-kb-first.png) |
+| 심각 이슈, 최근 7일, 전체 기간 순위 | 기존 KB 해결 이력을 먼저 참고해 조치 제안 |
+
+<details>
+<summary>API 문서와 자동화 테스트 화면</summary>
+
+**Swagger UI**
+
+![Swagger](docs/images/evidence/00-swagger.png)
+
+**`make test`: 수집 → 재발 → 해결 → 종료까지 자동 검증**
+
+![자동화 테스트](docs/images/evidence/04-automated-test-make-test.png)
+
+</details>
 
 ---
 
@@ -39,6 +61,9 @@
 ## 시스템 아키텍처
 
 ![시스템 아키텍처](docs/images/architecture-v1.svg)
+
+<details>
+<summary>텍스트로 보기</summary>
 
 ```
 외부 시스템 (앱 서버, DB, API)
@@ -76,38 +101,27 @@
          POST /kb/{kbArticleId}/addendums
 ```
 
+</details>
+
 ---
 
 ## 전체 처리 흐름
 
-```
-[외부 시스템] 에러 로그 전송
-      │ POST /api/logs
-      ▼
-① 수신 · 검증     ── 레벨 추론, 최소 유효성 검사
-      │
-      ▼
-② 정규화 · 해싱   ── 메시지 정규화 + 스택 상단 시그니처
-                  ── SHA-256 → logHash 생성
-                  ── Redis 큐 적재
-      │
-      ▼
-③ Incident 처리   ── 신규: OPEN 상태로 생성
-                  ── 재발: repeatCount 증가, host 추가
-                  ── RESOLVED/CLOSED → OPEN 재오픈
-      │
-      ├─ Draft 조건 충족 시 ─ KbArticle DRAFT 자동 생성
-      │                       (host_spread / high_recur 트리거)
-      │
-      └─ LogFixer 웹훅 발송 ─ POST /api/incident
-                              (실패 시 outbox 재시도)
-
-[LogFixer 해결 완료 시]
-      │ PATCH /api/incidents/{logHash}/status  →  RESOLVED
-      │ GET   /api/kb/articles/by-hash/{logHash}
-      │ POST  /api/kb/{kbArticleId}/addendums  →  분석 결과 + 실행 이력 저장
-      ▼
-KbArticle에 해결 이력 누적 → 다음 유사 장애 시 LogFixer RAG 소스로 재활용
+```mermaid
+flowchart TB
+    A[외부 시스템<br/>POST /api/logs] --> B[수신 · 검증<br/>레벨 추론]
+    B --> C[정규화 · SHA-256 해싱<br/>logHash 생성]
+    C --> Q[(Redis 큐)]
+    Q --> D{같은 logHash가<br/>있는지 확인}
+    D -->|신규| E[Incident 생성<br/>OPEN]
+    D -->|재발| F[반복 횟수 · 호스트 갱신<br/>해결 상태면 재오픈]
+    E --> G[LogFixer 웹훅<br/>실패 시 outbox 재시도]
+    F --> G
+    F -->|호스트 확산 · 반복 많음| K[KB 초안 자동 생성]
+    G --> L[LogFixer 분석 · 조치]
+    L -->|해결 결과| M[KB에 Addendum 누적]
+    K --> M
+    M -.->|다음 유사 장애 때 참고| L
 ```
 
 ---
@@ -116,10 +130,16 @@ KbArticle에 해결 이력 누적 → 다음 유사 장애 시 LogFixer RAG 소�
 
 ### Incident 상태 (SoT)
 
-```
-OPEN ──→ IN_PROGRESS ──→ RESOLVED ──→ CLOSED
-  ↑                          │
-  └────── 재발 시 재오픈 ────┘ (CLOSED → OPEN 포함)
+```mermaid
+stateDiagram-v2
+    [*] --> OPEN
+    OPEN --> IN_PROGRESS
+    IN_PROGRESS --> RESOLVED
+    RESOLVED --> CLOSED
+    RESOLVED --> OPEN: 재발
+    CLOSED --> OPEN: 재발
+    OPEN --> IGNORED
+    IN_PROGRESS --> IGNORED
 ```
 
 | 상태 | 의미 |
@@ -132,8 +152,14 @@ OPEN ──→ IN_PROGRESS ──→ RESOLVED ──→ CLOSED
 
 ### KbArticle 상태
 
-```
-DRAFT ──→ IN_PROGRESS ──→ PUBLISHED ──→ ARCHIVED (불가역)
+```mermaid
+stateDiagram-v2
+    direction LR
+    [*] --> DRAFT
+    DRAFT --> IN_PROGRESS
+    IN_PROGRESS --> PUBLISHED
+    PUBLISHED --> ARCHIVED
+    ARCHIVED --> [*]
 ```
 
 후속 조치·해결 기록은 KbArticle을 재작성하지 않고 **Addendum으로 누적**합니다.
