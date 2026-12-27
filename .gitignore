@@ -49,3 +49,7 @@ frontend/build/
 *.tfvars
 .terraform/
 infra/terraform/terraform.tfvars
+
+# Terraform state (contains secrets)
+*.tfstate
+*.tfstate.*
